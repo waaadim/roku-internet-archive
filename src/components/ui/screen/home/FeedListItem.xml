@@ -11,10 +11,12 @@
     <Group id="container" translation="[6, 6]">
       <Poster id="thumbnail" width="300" height="220" loadDisplayMode="scaleToFill" />
       <Rectangle id="footer" color="0xb4c3cf" translation="[0, 150]" width="300" height="80">
-        <Label id="title" color="0x242629" horizAlign="left" translation="[10, 10]" width="290"
+        <Label id="title" color="0x242629" horizAlign="left" translation="[10, 6]" width="290"
           numLines="1" lineSpacing="5" wrap="true" />
-        <Label id="releaseDate" color="0x727b83" horizAlign="left" translation="[10, 40]"
+        <Label id="releaseDate" color="0x727b83" horizAlign="left" translation="[10, 32]"
           width="196" />
+        <Label id="tags" color="0x3a5a72" horizAlign="left" translation="[10, 54]"
+          width="290" numLines="1" />
       </Rectangle>
     </Group>
   </children>
