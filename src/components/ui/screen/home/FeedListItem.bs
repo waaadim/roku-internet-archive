@@ -3,6 +3,7 @@ import "pkg:/components/enhancement/observables.bs"
 sub init()
   m.title = m.top.FindNode("title")
   m.releaseDate = m.top.FindNode("releaseDate")
+  m.tags = m.top.FindNode("tags")
   m.thumbnail = m.top.FindNode("thumbnail")
   m.focusBorder = m.top.FindNode("focusBorder")
 
@@ -21,7 +22,8 @@ end sub
 
 sub setLayout()
   m.title.font.size = 20
-  m.releaseDate.font.size = 16
+  m.releaseDate.font.size = 14
+  m.tags.font.size = 12
 end sub
 
 sub itemContentChanged()
@@ -29,6 +31,11 @@ sub itemContentChanged()
   m.title.text = itemData.title
   m.releaseDate.text = itemData.releaseDate
   m.thumbnail.uri = itemData.thumbnail
+  if itemData.tags <> invalid
+    m.tags.text = itemData.tags
+  else
+    m.tags.text = ""
+  end if
 end sub
 
 sub focusChanged()

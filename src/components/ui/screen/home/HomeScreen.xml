@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component name="HomeScreen" extends="ListPanel">
     <children>
-        <HomeFeedList id="feedList" translation="[0,100]" />
+        <Group id="sideMenu" translation="[60, 100]">
+            <Button id="searchBtn" text="Search" minWidth="240" />
+            <Label id="categoryLabel" text="Categories" color="0xfffffe"
+                translation="[0, 100]" />
+            <LabelList id="categoryList" translation="[0, 140]"
+                itemSize="[240, 50]" numRows="10" drawFocusFeedback="true" />
+        </Group>
+        <HomeFeedList id="feedList" translation="[340, 100]" />
     </children>
 </component>

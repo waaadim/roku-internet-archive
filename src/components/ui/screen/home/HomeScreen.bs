@@ -5,6 +5,13 @@ import "pkg:/components/module/singletons/singletons.bs"
 
 sub init()
   m.feedList = m.top.FindNode("feedList")
+  m.searchBtn = m.top.FindNode("searchBtn")
+  m.categoryList = m.top.FindNode("categoryList")
+
+  m.allItems = []
+  m.activeCategory = "All"
+  m.searchQuery = ""
+
   m.top.Update({
     panelSize: "full"
     leftPosition: 60
@@ -27,6 +34,18 @@ sub init()
         rowItemSelected: rowItemSelected
         rowItemFocused: rowItemFocused
       }
+    },
+    {
+      root: m.searchBtn
+      callbacks: {
+        buttonSelected: onSearchPressed
+      }
+    },
+    {
+      root: m.categoryList
+      callbacks: {
+        itemSelected: onCategorySelected
+      }
     }
   ])
 
@@ -40,9 +59,9 @@ sub eventbusHandler(msg as object)
   event = msg.getData()
   if event.name = "FETCH_IA_MOVIE_COLLECTIONS" and event.kind = eventbus.HTTP_RESPONSE
     m.internetArchiveService.movieCollections = event.response
-    content = CreateObject("roSGNode", "ContentNode")
-    content.AppendChild(event.response.Clone(true))
-    m.feedList.content = content
+    cacheAllItems(event.response)
+    rebuildCategoryList()
+    renderFilteredItems()
   end if
 end sub
 
@@ -56,13 +75,123 @@ sub setupFeedList()
   m.canLoadNextPage = true
 end sub
 
-sub updateHomeFeed(event)
-  m.feedList.content.GetChild(0).AppendChildren(event.Getdata().getChildren(20, 0))
-  ' m.canLoadNextPage = true
+' Cache the items returned by the IA service so that we can re-filter
+' them locally without re-issuing the request.
+sub cacheAllItems(rootNode as object)
+  m.allItems = []
+  if rootNode = invalid then return
+  for each child in rootNode.GetChildren(-1, 0)
+    m.allItems.Push(child)
+  end for
+end sub
+
+' Build the unique list of categories from the cached items' tags.
+sub rebuildCategoryList()
+  seen = {}
+  categories = ["All"]
+  for each item in m.allItems
+    tagsStr = item.tags
+    if tagsStr <> invalid and tagsStr <> ""
+      for each tag in tagsStr.Split(",")
+        normalized = tag.Trim()
+        if normalized <> "" and seen[normalized] = invalid
+          seen[normalized] = true
+          categories.Push(normalized)
+        end if
+      end for
+    end if
+  end for
+
+  catContent = CreateObject("roSGNode", "ContentNode")
+  for each c in categories
+    node = catContent.CreateChild("ContentNode")
+    node.title = c
+  end for
+  m.categoryList.content = catContent
+end sub
+
+' Apply the active category + search query and render the result row.
+sub renderFilteredItems()
+  filtered = []
+  query = LCase(m.searchQuery)
+  for each item in m.allItems
+    matchesCategory = (m.activeCategory = "All") or _itemHasTag(item, m.activeCategory)
+    matchesQuery = (query = "") or (item.title <> invalid and LCase(item.title).Instr(query) >= 0)
+    if matchesCategory and matchesQuery
+      filtered.Push(item.Clone(true))
+    end if
+  end for
+
+  content = CreateObject("roSGNode", "ContentNode")
+  row = content.CreateChild("ContentNode")
+  row.title = _rowTitle()
+  for each n in filtered
+    row.AppendChild(n)
+  end for
+  m.feedList.content = content
+end sub
+
+function _rowTitle() as string
+  parts = []
+  if m.activeCategory <> "All"
+    parts.Push(m.activeCategory)
+  end if
+  if m.searchQuery <> ""
+    parts.Push(`"${m.searchQuery}"`)
+  end if
+  if parts.Count() = 0 then return "Top Movies"
+  return `Top Movies — ${parts.Join(" / ")}`
+end function
+
+function _itemHasTag(item as object, tag as string) as boolean
+  if item.tags = invalid or item.tags = "" then return false
+  for each t in item.tags.Split(",")
+    if t.Trim() = tag then return true
+  end for
+  return false
+end function
+
+sub onCategorySelected(event as object)
+  idx = event.GetData()
+  catNode = m.categoryList.content.GetChild(idx)
+  if catNode = invalid then return
+  m.activeCategory = catNode.title
+  renderFilteredItems()
+end sub
+
+sub onSearchPressed(event as object)
+  scene = _.getScene()
+  dialog = CreateObject("roSGNode", "StandardKeyboardDialog")
+  dialog.title = "Search"
+  dialog.text = m.searchQuery
+  dialog.buttons = ["OK", "Clear", "Cancel"]
+  dialog.ObserveFieldScoped("buttonSelected", "onSearchDialogButton")
+  dialog.ObserveFieldScoped("wasClosed", "onSearchDialogClosed")
+  m.searchDialog = dialog
+  scene.dialog = dialog
+end sub
+
+sub onSearchDialogButton(event as object)
+  idx = event.GetData()
+  if m.searchDialog = invalid then return
+  if idx = 0 ' OK
+    m.searchQuery = m.searchDialog.text
+  else if idx = 1 ' Clear
+    m.searchQuery = ""
+  end if
+  m.searchDialog.close = true
+end sub
+
+sub onSearchDialogClosed(event as object)
+  m.searchDialog = invalid
+  renderFilteredItems()
+  m.feedList.SetFocus(true)
 end sub
 
 ' there should be a better way to do this
 sub focusChanged()
+  ' Let the inner controls keep focus when they have it.
+  if m.searchBtn.IsInFocusChain() or m.categoryList.IsInFocusChain() or m.feedList.IsInFocusChain() then return
   if m.feedList.focusable then m.feedList.SetFocus(true)
 end sub
 
@@ -77,9 +206,41 @@ end sub
 sub rowItemFocused(event)
   rowAndCol = event.Getdata()
   topMoviesRow = m.feedList.content.GetChild(rowAndCol[0])
+  if topMoviesRow = invalid then return
   if rowAndCol[1] + 10 > topMoviesRow.GetChildCount() and m.canLoadNextPage
     ' m.canLoadNextPage = false
     ' m.topMoviesPage += 1
     ' getHomeFeed("updateHomeFeed", m.topMoviesPage)
   end if
 end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+  if not press then return false
+
+  if m.feedList.IsInFocusChain()
+    if key = "left"
+      m.searchBtn.SetFocus(true)
+      return true
+    end if
+  else if m.searchBtn.IsInFocusChain()
+    if key = "right"
+      m.feedList.SetFocus(true)
+      return true
+    end if
+    if key = "down"
+      m.categoryList.SetFocus(true)
+      return true
+    end if
+  else if m.categoryList.IsInFocusChain()
+    if key = "right"
+      m.feedList.SetFocus(true)
+      return true
+    end if
+    if key = "up" and m.categoryList.itemFocused = 0
+      m.searchBtn.SetFocus(true)
+      return true
+    end if
+  end if
+
+  return false
+end function
